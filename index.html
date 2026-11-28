@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="ms">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>html,body{height:100%;margin:0}[hidden]{display:none!important}</style>
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Ekspedisi Sains 3D</title>
+<style>
+/* Susun atur: kanvas penuh, HUD di atas, kawalan sentuh di bawah. Satu rupa malam angkasa. */
+:root{--bg:#0b1530;--panel:#132247;--fg:#eef4ff;--muted:#a9bbe0;--accent:#5ef2c2;--sun:#ffd25a;--bad:#ff6b7a;color-scheme:dark;
+--paparan:'Baloo 2',ui-rounded,system-ui,sans-serif;--badan:'Nunito',system-ui,sans-serif}
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font-family:var(--badan);overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#game{position:relative;width:100%;height:100%;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.lbl{position:absolute;left:0;top:0;white-space:nowrap;font-weight:800;font-size:12px;background:rgba(8,16,40,.78);padding:2px 8px;border-radius:99px}
+#hud{position:absolute;top:0;left:0;right:0;padding:8px max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;gap:6px;pointer-events:none}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.chip{background:rgba(8,16,40,.8);border-radius:10px;padding:5px 10px;font-weight:800;font-size:13px}
+#lives{color:var(--bad);letter-spacing:2px;font-size:16px}
+#mission{align-self:flex-start;max-width:34rem;font-weight:600;line-height:1.35}
+#mission b{color:var(--sun)}
+#btns{display:flex;gap:6px;pointer-events:auto}
+button{font:800 14px var(--badan);color:var(--fg);background:var(--panel);border:2px solid #3a5199;border-radius:12px;padding:9px 14px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+button.main{background:var(--accent);border-color:var(--accent);color:#06251c}
+#toast{position:absolute;left:50%;bottom:170px;transform:translateX(-50%);width:min(88%,28rem);text-align:center;background:var(--panel);border:2px solid var(--accent);border-radius:14px;padding:9px 14px;font-weight:600;pointer-events:none}
+#toast.bad{border-color:var(--bad)}
+#stick{position:absolute;left:max(20px,env(safe-area-inset-left,0px));bottom:24px;width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,.1);border:2px solid rgba(255,255,255,.35);touch-action:none}
+#knob{position:absolute;left:35px;top:35px;width:46px;height:46px;border-radius:50%;background:var(--accent);pointer-events:none}
+#jump{position:absolute;right:max(20px,env(safe-area-inset-right,0px));bottom:40px;width:88px;height:88px;border-radius:50%;background:var(--sun);border:0;color:#3a2800;touch-action:none}
+#screen{position:absolute;inset:0;display:flex;overflow:auto;background:rgba(7,13,34,.72);padding:16px max(16px,env(safe-area-inset-right,0px)) 16px max(16px,env(safe-area-inset-left,0px));touch-action:pan-y}
+.card{margin:auto;width:100%;max-width:32rem;background:var(--panel);border-radius:22px;padding:20px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box}
+h1,h2{font-family:var(--paparan);margin:0;line-height:1.1;text-wrap:balance}
+h1{font-size:2.3rem;color:var(--accent)}h2{font-size:1.5rem}
+p{margin:0;line-height:1.5}.muted{color:var(--muted);font-size:13px}
+.list{display:flex;flex-direction:column;gap:8px}
+.list button{text-align:left;display:flex;justify-content:space-between;gap:10px}
+button:disabled{opacity:.45;cursor:default}
+.list button.right{background:#12664c;border-color:var(--accent);opacity:1}
+.list button.wrong{background:#6d2433;border-color:var(--bad);opacity:1}
+.stars{color:var(--sun);white-space:nowrap}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=Nunito:wght@600;800&display=swap">
+<div id="game">
+<canvas id="c" aria-label="Dunia permainan 3D"></canvas>
+<div id="labels"></div>
+<div id="hud" hidden>
+  <div class="row"><span class="chip" id="lvname"></span><span class="chip"><span id="lives"></span> &nbsp;<span id="count"></span></span></div>
+  <div class="chip" id="mission"></div>
+  <div class="row"><span></span><span id="btns"><button id="mute">Bunyi: Buka</button><button id="menu">Menu</button></span></div>
+</div>
+<div id="toast" role="status" hidden></div>
+<div id="stick" hidden><div id="knob"></div></div>
+<button id="jump" hidden>LOMPAT</button>
+<div id="screen"></div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+
+/* ---------- Data level ---------- */
+// item: [label, betul?, warna, bentuk, penerangan]
+const LEVELS=[
+{name:'Hutan Fotosintesis',sky:[.45,.75,.95],ground:[.27,.62,.3],side:[.45,.3,.18],deco:'tree',hazards:2,haz:[.45,.25,.55],hazName:'Serangga perosak',
+ mission:'Kumpul <b>4 keperluan fotosintesis</b>.',
+ intro:'Pokok di hutan ini semakin layu. Cari empat perkara yang diperlukan tumbuhan untuk membuat makanan. Hati-hati, hasil fotosintesis dan benda lain akan mengelirukan anda.',
+ items:[['Cahaya matahari',1,[1,.85,.2],'sphere','Cahaya matahari membekalkan tenaga.'],['Air',1,[.2,.55,1],'sphere','Air diserap oleh akar.'],['Karbon dioksida',1,[.7,.7,.75],'sphere','Karbon dioksida masuk melalui stoma.'],['Klorofil',1,[.1,.85,.25],'sphere','Klorofil memerangkap cahaya.'],['Oksigen',0,[.65,.9,1],'sphere','Oksigen ialah hasil fotosintesis.'],['Glukosa',0,[1,.65,.75],'box','Glukosa ialah hasil fotosintesis.'],['Plastik',0,[.9,.3,.3],'box','Tumbuhan tidak memerlukan plastik.'],['Pasir',0,[.85,.72,.45],'cone','Pasir bukan bahan untuk fotosintesis.']],
+ quiz:[['Apakah gas yang dibebaskan semasa fotosintesis?',['Oksigen','Karbon dioksida','Hidrogen'],'Tumbuhan membebaskan oksigen.'],['Bahagian sel manakah tempat fotosintesis berlaku?',['Kloroplas','Nukleus','Dinding sel'],'Kloroplas mengandungi klorofil.'],['Apakah makanan yang dihasilkan oleh fotosintesis?',['Glukosa','Protein haiwan','Garam'],'Glukosa kemudiannya boleh disimpan sebagai kanji.']]},
+{name:'Gunung Jirim',sky:[.98,.68,.5],ground:[.55,.45,.42],side:[.32,.22,.22],deco:'rock',hazards:3,haz:[1,.35,.08],hazName:'Bola lava',
+ mission:'Kumpul bahan mengikut <b>keadaan jirim</b>.',
+ intro:'Makmal gunung berapi perlu menyusun sampel pada suhu bilik. Kumpul semua pepejal dahulu, kemudian semua cecair, dan akhirnya semua gas.',
+ phases:['pepejal','cecair','gas'],
+ items:[['Batu',0,[.6,.6,.62],'box','Batu ialah pepejal.'],['Syiling',0,[1,.8,.25],'cyl','Syiling ialah pepejal.'],['Minyak masak',1,[.95,.75,.1],'cyl','Minyak masak ialah cecair.'],['Susu',1,[.97,.97,.92],'cyl','Susu ialah cecair.'],['Oksigen',2,[.6,.85,1],'sphere','Oksigen ialah gas.'],['Nitrogen',2,[.75,.65,1],'sphere','Nitrogen ialah gas.']],
+ quiz:[['Pada tekanan atmosfera biasa, air tulen mendidih pada suhu',['100 °C','0 °C','50 °C'],'Takat didih air tulen ialah 100 °C.'],['Perubahan daripada cecair kepada pepejal dipanggil',['Pembekuan','Peleburan','Penyejatan'],'Air membeku menjadi ais.'],['Zarah dalam keadaan manakah paling berjauhan?',['Gas','Pepejal','Cecair'],'Zarah gas bergerak bebas dan berjauhan.']]},
+{name:'Bandar Elektrik',sky:[.12,.16,.34],ground:[.28,.34,.46],side:[.15,.18,.28],deco:'pole',hazards:4,haz:[.35,.95,1],hazName:'Percikan elektrik',
+ mission:'Kumpul <b>konduktor elektrik</b> sahaja.',
+ intro:'Seluruh bandar bergelap kerana litarnya putus. Kumpul bahan yang boleh mengalirkan arus elektrik. Jauhi penebat.',
+ items:[['Dawai kuprum',1,[.9,.5,.25],'cyl','Kuprum ialah konduktor yang baik.'],['Paku besi',1,[.55,.58,.65],'cone','Besi mengalirkan elektrik.'],['Kerajang aluminium',1,[.85,.88,.92],'box','Aluminium ialah konduktor.'],['Cincin emas',1,[1,.82,.2],'ring','Emas ialah konduktor.'],['Grafit',1,[.25,.25,.28],'cyl','Grafit ialah bukan logam yang mengalirkan elektrik.'],['Getah',0,[.85,.3,.35],'ring','Getah ialah penebat.'],['Kaca',0,[.6,.95,.9],'sphere','Kaca ialah penebat.'],['Kayu kering',0,[.6,.4,.2],'box','Kayu kering ialah penebat.'],['Plastik',0,[.35,.5,1],'box','Plastik ialah penebat.']],
+ quiz:[['Dalam litar bersiri, jika satu mentol terbakar, mentol lain akan',['Padam','Kekal menyala','Menjadi lebih terang'],'Litar bersiri hanya mempunyai satu laluan arus.'],['Apakah unit bagi arus elektrik?',['Ampere','Volt','Ohm'],'Volt untuk voltan dan ohm untuk rintangan.'],['Alat yang membuka atau menutup litar ialah',['Suis','Sel kering','Mentol'],'Suis mengawal aliran arus.']]},
+{name:'Angkasa Lepas',sky:[.02,.02,.09],ground:[.4,.4,.52],side:[.2,.2,.3],deco:'crystal',hazards:5,haz:[.65,.35,.2],hazName:'Meteor',space:true,
+ mission:'Kumpul planet <b>mengikut turutan dari Matahari</b>.',
+ intro:'Peta bintang telah berselerak. Kumpul lapan planet satu demi satu, bermula daripada yang paling dekat dengan Matahari.',
+ ordered:true,
+ items:[['Utarid',0,[.65,.6,.55],'sphere'],['Zuhrah',1,[.95,.75,.4],'sphere'],['Bumi',2,[.2,.5,1],'sphere'],['Marikh',3,[.9,.35,.18],'sphere'],['Musytari',4,[.85,.65,.45],'sphere'],['Zuhal',5,[.95,.85,.55],'saturn'],['Uranus',6,[.55,.9,.9],'sphere'],['Neptun',7,[.25,.35,.95],'sphere']],
+ quiz:[['Planet manakah yang terbesar dalam Sistem Suria?',['Musytari','Zuhal','Bumi'],'Musytari ialah planet terbesar.'],['Siang dan malam berlaku kerana',['Bumi berputar pada paksinya','Bumi mengelilingi Matahari','Bulan mengelilingi Bumi'],'Satu putaran mengambil masa kira-kira 24 jam.'],['Planet manakah yang mempunyai suhu permukaan paling panas?',['Zuhrah','Utarid','Marikh'],'Atmosfera tebal Zuhrah memerangkap haba.']]}
+];
+
+/* ---------- Enjin WebGL kecil ---------- */
+const cv=$('c'),gl=cv.getContext('webgl',{antialias:true});
+if(!gl){$('screen').innerHTML='<div class="card"><h2>WebGL tidak tersedia</h2><p>Buka game ini dalam pelayar yang lebih baharu, seperti Chrome atau Safari.</p></div>';throw new Error('Tiada WebGL');}
+const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o};
+const pg=gl.createProgram();
+gl.attachShader(pg,sh(gl.VERTEX_SHADER,`attribute vec3 p,n;uniform mat4 VP,M;uniform vec3 S;varying vec3 N;varying float D;
+void main(){gl_Position=VP*M*vec4(p,1.);N=mat3(M)*(n/(S*S));D=gl_Position.w;}`));
+gl.attachShader(pg,sh(gl.FRAGMENT_SHADER,`precision mediump float;uniform vec3 C,F;uniform float E;varying vec3 N;varying float D;
+void main(){float l=.48+.62*max(dot(normalize(N),normalize(vec3(.4,.9,.5))),0.);vec3 c=C*mix(l,1.1,E);gl_FragColor=vec4(mix(c,F,clamp((D-26.)/45.,0.,.85)*(1.-E)),1.);}`));
+gl.linkProgram(pg);gl.useProgram(pg);
+const aP=gl.getAttribLocation(pg,'p'),aN=gl.getAttribLocation(pg,'n'),U={};
+['VP','M','S','C','F','E'].forEach(k=>U[k]=gl.getUniformLocation(pg,k));
+gl.enableVertexAttribArray(aP);gl.enableVertexAttribArray(aN);gl.enable(gl.DEPTH_TEST);
+
+function mesh(v){const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.STATIC_DRAW);return{b,len:v.length/6}}
+function grid(nu,nv,f){const v=[];for(let i=0;i<nu;i++)for(let j=0;j<nv;j++){const q=[f(i/nu,j/nv),f((i+1)/nu,j/nv),f((i+1)/nu,(j+1)/nv),f(i/nu,(j+1)/nv)];for(const k of[0,1,2,0,2,3])v.push(...q[k])}return v}
+const TAU=Math.PI*2;
+const sphere=mesh(grid(18,12,(u,v)=>{const a=u*TAU,b=v*Math.PI-Math.PI/2,x=Math.cos(b)*Math.cos(a),y=Math.sin(b),z=Math.cos(b)*Math.sin(a);return[x*.5,y*.5,z*.5,x,y,z]}));
+const ring=mesh(grid(28,8,(u,v)=>{const a=u*TAU,b=v*TAU,cx=Math.cos(a),sz=Math.sin(a),r=.4+.11*Math.cos(b);return[cx*r,.11*Math.sin(b),sz*r,cx*Math.cos(b),Math.sin(b),sz*Math.cos(b)]}));
+function frustum(n,top){const side=grid(n,1,(u,v)=>{const a=u*TAU,r=.5*(1-v)+top*v,x=Math.cos(a),z=Math.sin(a),k=.5-top,l=Math.hypot(1,k);return[x*r,v-.5,z*r,x/l,k/l,z/l]});
+ const cap=(y,r,ny)=>grid(n,1,(u,v)=>{const a=u*TAU;return[Math.cos(a)*r*v,y,Math.sin(a)*r*v,0,ny,0]});return mesh(side.concat(cap(-.5,.5,-1),cap(.5,top,1)))}
+const cyl=frustum(20,.5),cone=frustum(14,.001),rock=frustum(6,.3);
+const boxV=[];for(let ax=0;ax<3;ax++)for(const s of[-1,1]){const q=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>{const p=[0,0,0],n=[0,0,0];p[ax]=s*.5;p[(ax+1)%3]=a*.5;p[(ax+2)%3]=b*.5;n[ax]=s;return p.concat(n)});for(const k of[0,1,2,0,2,3])boxV.push(...q[k])}
+const box=mesh(boxV);
+const SHAPES={sphere,box,cyl,cone,ring,saturn:sphere};
+
+function mul(a,b){const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)for(let k=0;k<4;k++)o[c*4+r]+=a[k*4+r]*b[c*4+k];return o}
+// model = translate * rotY * rotX * skala
+function model(x,y,z,sx,sy,sz,ry,rx){const c=Math.cos(ry),s=Math.sin(ry),a=Math.cos(rx),b=Math.sin(rx);
+ return new Float32Array([c*sx,0,-s*sx,0, s*b*sy,a*sy,c*b*sy,0, s*a*sz,-b*sz,c*a*sz,0, x,y,z,1])}
+function draw(m,col,x,y,z,sx,sy,sz,ry=0,rx=0,e=0){gl.bindBuffer(gl.ARRAY_BUFFER,m.b);gl.vertexAttribPointer(aP,3,gl.FLOAT,false,24,0);gl.vertexAttribPointer(aN,3,gl.FLOAT,false,24,12);
+ gl.uniformMatrix4fv(U.M,false,model(x,y,z,sx,sy,sz,ry,rx));gl.uniform3f(U.S,sx,sy,sz);gl.uniform3fv(U.C,col);gl.uniform1f(U.E,e);gl.drawArrays(gl.TRIANGLES,0,m.len)}
+
+/* ---------- Keadaan permainan ---------- */
+const R=15;
+let G=null,mode='menu',lv=LEVELS[0],lvi=0,best=[0,0,0,0],muted=false,actx=null,t=0,toastT=0;
+try{const s=JSON.parse(localStorage.getItem('ekspedisi-sains'));if(Array.isArray(s))best=LEVELS.map((_,i)=>Number(s[i])||0)}catch(e){}
+const save=()=>{try{localStorage.setItem('ekspedisi-sains',JSON.stringify(best))}catch(e){}};
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+function beep(f,d=.12){if(muted||!actx)return;const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=f;g.gain.value=.08;g.gain.exponentialRampToValueAtTime(.001,actx.currentTime+d);o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+d)}
+function toast(msg,bad){const e=$('toast');e.textContent=msg;e.className=bad?'bad':'';e.hidden=false;toastT=3.5}
+
+function build(i){
+ lvi=i;lv=LEVELS[i];$('labels').textContent='';
+ const slots=[];for(let k=0;k<10;k++){const a=k/10*TAU+.3;slots.push([Math.cos(a)*11,Math.sin(a)*11])}
+ for(let k=0;k<5;k++){const a=k/5*TAU;slots.push([Math.cos(a)*5.5,Math.sin(a)*5.5-1])}
+ const free=shuffle(slots.filter(([x,z])=>Math.hypot(x,z-9)>4&&Math.hypot(x,z+12)>3.5));
+ const items=lv.items.map((d,k)=>{const el=document.createElement('div');el.className='lbl';el.textContent=d[0];$('labels').appendChild(el);return{d,x:free[k][0],z:free[k][1],got:false,el,cool:0}});
+ const haz=[];for(let k=0;k<lv.hazards;k++)haz.push({r:3+k*(9/lv.hazards)+1,a:k*2.4,s:(k%2?-1:1)*(.35+k*.05),x:0,z:0});
+ const deco=[];for(let k=0;k<22;k++){const a=k/22*TAU,r=R-.8-(k%3)*.35;if(Math.sin(a)<.75)deco.push({x:Math.cos(a)*r,z:Math.sin(a)*r,h:1.2+(k*7%5)*.25})}
+ const stars=[];for(let k=0;k<90;k++)stars.push([(k*73%97)-48,(k*31%37)-12,-34-(k*17%23)]);
+ G={items,haz,deco,stars,p:{x:0,y:0,z:9,vy:0,face:Math.PI,walk:0},lives:3,got:0,inv:1.5,phase:0,open:false};
+ hud();
+}
+const needed=()=>lv.ordered||lv.phases?lv.items.length:lv.items.filter(d=>d[1]).length;
+function hud(){
+ $('lvname').textContent='Level '+(lvi+1)+': '+lv.name;
+ $('lives').textContent='♥'.repeat(G.lives)+'♡'.repeat(3-G.lives);
+ $('count').textContent=G.got+'/'+needed();
+ let m=lv.mission;
+ if(G.open)m='<b>Portal terbuka!</b> Masuk ke gelang hijau di hujung pulau.';
+ else if(lv.phases)m+=' Sekarang cari: <b>'+lv.phases[G.phase].toUpperCase()+'</b>';
+ else if(lv.ordered)m+=' Planet ke-<b>'+(G.got+1)+'</b>';
+ $('mission').innerHTML=m;
+}
+function hurt(msg){G.lives--;G.inv=1.6;beep(160,.3);toast(msg,true);hud();if(G.lives<=0)gameOver()}
+function touchItem(it){
+ const d=it.d;
+ const ok=lv.ordered?d[1]===G.got:lv.phases?d[1]===G.phase:!!d[1];
+ if(ok){it.got=true;G.got++;beep(660+G.got*60);
+  toast(lv.ordered?d[0]+' ialah planet ke-'+G.got+' dari Matahari.':'Betul! '+d[4]);
+  if(lv.phases&&!G.items.some(o=>!o.got&&o.d[1]===G.phase)&&G.phase<2)G.phase++;
+  if(G.got===needed()){G.open=true;beep(990,.4);G.items.forEach(o=>o.got=true)}
+  hud();
+ }else{
+  if(lv.ordered||lv.phases){it.cool=3;hurt(lv.ordered?d[0]+' belum tiba gilirannya.':d[4]+' Sekarang cari '+lv.phases[G.phase]+'.')}
+  else{it.got=true;hurt(d[4])}
+ }
+}
+
+/* ---------- Skrin ---------- */
+function show(html){const s=$('screen');s.innerHTML='<div class="card">'+html+'</div>';s.hidden=false;s.scrollTop=0;['stick','jump','hud','toast'].forEach(i=>$(i).hidden=true);$('labels').hidden=true;resetInput()}
+function play(){mode='play';$('screen').hidden=true;['stick','jump','hud'].forEach(i=>$(i).hidden=false);$('labels').hidden=false}
+function on(id,fn){$(id).onclick=()=>{if(!actx){try{actx=new(window.AudioContext||window.webkitAudioContext)()}catch(e){}}fn()}}
+const starText=n=>'★'.repeat(n)+'☆'.repeat(3-n);
+function menu(){mode='menu';
+ show('<h1>Ekspedisi Sains 3D</h1><p>Jelajah empat dunia, selesaikan misi dan jawab cabaran sains untuk membuka level seterusnya.</p><div class="list">'+
+ LEVELS.map((l,i)=>{const lock=i>0&&!best[i-1];return'<button id="l'+i+'"'+(lock?' disabled':'')+'><span>'+(i+1)+'. '+l.name+'</span><span class="stars">'+(lock?'Terkunci':starText(best[i]))+'</span></button>'}).join('')+
+ '</div><p class="muted">Telefon: gerakkan kayu bedik dan tekan LOMPAT. Komputer: WASD atau anak panah untuk bergerak, Space untuk melompat.</p>');
+ LEVELS.forEach((_,i)=>on('l'+i,()=>brief(i)));
+}
+function brief(i){mode='menu';build(i);
+ show('<p class="muted">Level '+(i+1)+' daripada '+LEVELS.length+'</p><h2>'+lv.name+'</h2><p>'+lv.intro+'</p><p>Lompat atau elak <b>'+lv.hazName.toLowerCase()+'</b>. Anda ada 3 nyawa. Selepas misi selesai, masuk ke portal.</p><button class="main" id="go">Mula misi</button><button id="back">Kembali</button>');
+ on('go',play);on('back',menu);
+}
+function gameOver(){mode='over';show('<h2>Nyawa habis</h2><p>Tidak mengapa. Saintis belajar daripada percubaan. Cuba lagi level ini.</p><button class="main" id="retry">Cuba lagi</button><button id="back">Menu utama</button>');on('retry',()=>brief(lvi));on('back',menu)}
+function quiz(n,score){mode='quiz';const [q,opts,why]=lv.quiz[n];const right=opts[0];const o=shuffle(opts.slice());
+ show('<p class="muted">Cabaran portal: soalan '+(n+1)+' daripada '+lv.quiz.length+'</p><h2>'+q+'</h2><div class="list">'+o.map((a,k)=>'<button id="a'+k+'">'+a+'</button>').join('')+'</div><p id="why" role="status"></p><button class="main" id="next" hidden>Teruskan</button>');
+ o.forEach((a,k)=>on('a'+k,()=>{const ok=a===right;o.forEach((b,j)=>{$('a'+j).disabled=true;if(b===right)$('a'+j).className='right'});if(!ok)$('a'+k).className='wrong';beep(ok?880:180,.25);
+  $('why').textContent=(ok?'Betul! ':'Belum tepat. ')+why;$('next').hidden=false;on('next',()=>n+1<lv.quiz.length?quiz(n+1,score+ok):finish(score+ok))}));
+}
+function finish(score){mode='done';
+ if(score<2){show('<h2>Portal belum aktif</h2><p>Anda menjawab '+score+' daripada 3 dengan betul. Sekurang-kurangnya 2 diperlukan.</p><button class="main" id="again">Jawab semula</button><button id="back">Menu utama</button>');on('again',()=>quiz(0,0));on('back',menu);return}
+ // bintang: 1 lulus, +1 nyawa penuh, +1 kuiz penuh
+ const s=1+(G.lives===3)+(score===3);best[lvi]=Math.max(best[lvi],s);save();
+ const last=lvi===LEVELS.length-1;
+ show('<h2>'+(last?'Ekspedisi tamat. Tahniah, Saintis!':'Level selesai!')+'</h2><h1 class="stars">'+starText(s)+'</h1><p>Kuiz: '+score+'/3. Nyawa berbaki: '+G.lives+'/3.</p><p class="muted">Satu bintang kerana lulus, satu lagi jika tiada nyawa hilang, dan satu lagi jika semua jawapan betul.</p>'+(last?'':'<button class="main" id="nx">Level seterusnya</button>')+'<button id="back">Menu utama</button>');
+ if(!last)on('nx',()=>brief(lvi+1));on('back',menu);
+}
+on('menu',menu);
+on('mute',()=>{muted=!muted;$('mute').textContent='Bunyi: '+(muted?'Tutup':'Buka')});
+
+/* ---------- Kawalan ---------- */
+const keys={};let jx=0,jz=0,wantJump=false,stickId=null;
+function resetInput(){for(const k in keys)keys[k]=false;jx=jz=0;wantJump=false;stickId=null;$('knob').style.transform=''}
+addEventListener('keydown',e=>{if(mode!=='play')return;keys[e.code]=true;if(e.code==='Space'){wantJump=true;e.preventDefault()}if(e.code.startsWith('Arrow'))e.preventDefault()});
+addEventListener('keyup',e=>keys[e.code]=false);
+addEventListener('blur',resetInput);
+const st=$('stick');
+function moveStick(e){const r=st.getBoundingClientRect();let x=(e.clientX-r.left-r.width/2)/45,y=(e.clientY-r.top-r.height/2)/45;const l=Math.hypot(x,y);if(l>1){x/=l;y/=l}jx=x;jz=y;$('knob').style.transform='translate('+x*36+'px,'+y*36+'px)'}
+st.onpointerdown=e=>{stickId=e.pointerId;st.setPointerCapture(stickId);moveStick(e)};
+st.onpointermove=e=>{if(e.pointerId===stickId)moveStick(e)};
+st.onpointerup=st.onpointercancel=()=>{stickId=null;jx=jz=0;$('knob').style.transform=''};
+$('jump').onpointerdown=e=>{e.preventDefault();wantJump=true};
+$('jump').onclick=e=>{if(e.detail===0)wantJump=true};
+
+/* ---------- Kemas kini ---------- */
+function moveHaz(dt){for(const h of G.haz){h.a+=h.s*dt;h.x=Math.cos(h.a)*h.r;h.z=Math.sin(h.a)*h.r}}
+function update(dt){
+ const p=G.p;
+ let dx=jx+((keys.KeyD||keys.ArrowRight)?1:0)-((keys.KeyA||keys.ArrowLeft)?1:0);
+ let dz=jz+((keys.KeyS||keys.ArrowDown)?1:0)-((keys.KeyW||keys.ArrowUp)?1:0);
+ const l=Math.hypot(dx,dz);
+ if(l>.08){if(l>1){dx/=l;dz/=l}p.x+=dx*6.5*dt;p.z+=dz*6.5*dt;p.face=Math.atan2(dx,dz);p.walk+=dt*11}else p.walk=0;
+ const d=Math.hypot(p.x,p.z);if(d>R-.6){p.x*=(R-.6)/d;p.z*=(R-.6)/d}
+ if(wantJump&&p.y===0){p.vy=8.5;beep(420,.08)}wantJump=false;
+ p.vy-=22*dt;p.y+=p.vy*dt;if(p.y<0){p.y=0;p.vy=0}
+ moveHaz(dt);G.inv-=dt;
+ for(const h of G.haz)if(G.inv<=0&&p.y<.8&&Math.hypot(p.x-h.x,p.z-h.z)<1){hurt('Aduh! '+lv.hazName+' terkena anda. Lompat untuk mengelak.');break}
+ if(mode!=='play')return;
+ for(const it of G.items){it.cool-=dt;if(!it.got&&it.cool<=0&&p.y<1.2&&Math.hypot(p.x-it.x,p.z-it.z)<1.15){touchItem(it);if(mode!=='play')return}}
+ if(G.open&&Math.hypot(p.x,p.z+12)<1.3)quiz(0,0);
+}
+
+/* ---------- Lukisan ---------- */
+let VP;
+function camera(){
+ const w=cv.clientWidth||1,h=cv.clientHeight||1,dpr=Math.min(devicePixelRatio||1,2);
+ if(cv.width!==Math.round(w*dpr)||cv.height!==Math.round(h*dpr)){cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr)}
+ gl.viewport(0,0,cv.width,cv.height);
+ const asp=w/h,f=1/Math.tan(.45),far=100,near=.5;
+ const P=new Float32Array([f/asp,0,0,0,0,f,0,0,0,0,(far+near)/(near-far),-1,0,0,2*far*near/(near-far),0]);
+ // kamera lebih jauh pada skrin menegak
+ const k=asp<1?1.6:1;
+ let ex,ey=8.5*k,ez,tx,tz;
+ if(mode==='menu'){ex=Math.sin(t*.15)*6;ez=24*k;ey=12*k;tx=0;tz=0}else{const p=G.p;ex=p.x*.85;ez=p.z+11.5*k;tx=p.x*.85;tz=p.z-2}
+ let fx=tx-ex,fy=.5-ey,fz=tz-ez,n=Math.hypot(fx,fy,fz);fx/=n;fy/=n;fz/=n;
+ let rx=-fz,rz=fx;n=Math.hypot(rx,rz);rx/=n;rz/=n;
+ const ux=-rz*fy,uy=rz*fx-rx*fz,uz=rx*fy;
+ const V=new Float32Array([rx,ux,-fx,0,0,uy,-fy,0,rz,uz,-fz,0,-(rx*ex+rz*ez),-(ux*ex+uy*ey+uz*ez),fx*ex+fy*ey+fz*ez,1]);
+ VP=mul(P,V);
+}
+function render(){
+ camera();
+ gl.clearColor(...lv.sky,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ gl.uniformMatrix4fv(U.VP,false,VP);gl.uniform3fv(U.F,lv.sky);
+ draw(cyl,lv.ground,0,-.3,0,R*2,.6,R*2);
+ draw(cone,lv.side,0,-6.6,0,R*1.96,12,R*1.96,0,Math.PI);
+ for(let k=0;k<14;k++){const a=k*2.4,r=2+k*.8;draw(cyl,lv.ground.map(c=>c*.88),Math.cos(a)*r,.012+k*.001,Math.sin(a)*r,1.4+k%3*.5,.02,1.4+k%3*.5)}
+ if(lv.space||lvi===2)for(const s of G.stars)draw(box,[1,1,.9],s[0],s[1],s[2],.18,.18,.18,0,0,1);
+ if(lv.space)draw(sphere,[1,.75,.2],-17,7,-30,8,8,8,0,0,1);
+ else if(lvi<2){for(let k=0;k<5;k++){const x=((k*17+t*.7)%60)-30,y=3+k%3*2,z=-28-k%2*5;for(let j=0;j<3;j++)draw(sphere,[1,.97,.95],x+j*1.3,y+(j===1?.5:0),z,2.6,1.5,1.5,0,0,.8)}}
+ for(const o of G.deco){
+  if(lv.deco==='tree'){draw(cyl,[.45,.28,.14],o.x,o.h/2,o.z,.4,o.h,.4);draw(cone,[.12,.45,.22],o.x,o.h+.7,o.z,1.8,1.8,1.8);draw(cone,[.18,.55,.26],o.x,o.h+1.5,o.z,1.3,1.4,1.3)}
+  else if(lv.deco==='rock'){draw(rock,[.38,.27,.26],o.x,o.h*.55,o.z,1.7,o.h*1.1,1.7,o.x);draw(sphere,[1,.45,.1],o.x,o.h*1.1,o.z,.4,.25,.4,0,0,.9)}
+  else if(lv.deco==='pole'){draw(box,[.18,.22,.36],o.x,o.h,o.z,1,o.h*2,1,o.x*.2);draw(box,G.open?[1,.9,.35]:[.2,.28,.45],o.x,o.h*2+.15,o.z,.6,.25,.6,o.x*.2,0,G.open?1:0)}
+  else draw(cone,[.55,.45,.95],o.x,o.h*.6,o.z,.8,o.h*1.2,.8,0,0,.35);
+ }
+ // portal
+ const pc=G.open?[.35,1,.75]:[.4,.42,.5];
+ draw(ring,pc,0,1.7,-12,3.2,3.2,3.2,0,Math.PI/2,G.open?.9:0);
+ draw(cyl,[.2,.24,.36],0,.1,-12,3,.2,1.6);
+ if(G.open)for(let k=0;k<8;k++){const a=t*2+k*TAU/8;draw(sphere,pc,Math.cos(a)*.8,1.7+Math.sin(a)*.8,-12,.22,.22,.22,0,0,1)}
+ for(const it of G.items){if(it.got)continue;const[,,col,shape]=it.d,y=1+Math.sin(t*2.5+it.x)*.18;
+  draw(cyl,[1,1,.85],it.x,.05,it.z,1.3,.06,1.3,0,0,.25);
+  const tall=shape==='ring'?1.3:.85;
+  draw(SHAPES[shape],col,it.x,y,it.z,tall,shape==='ring'?1.3:.85,tall,t,shape==='ring'?1.2:shape==='box'?.4:0,.15);
+  if(shape==='saturn')draw(ring,[.8,.68,.45],it.x,y,it.z,1.5,.25,1.5,t,.35,.2);
+ }
+ for(const h of G.haz){const y=.5+Math.abs(Math.sin(t*3+h.r))*.15;
+  draw(sphere,lv.haz,h.x,y,h.z,.95,.95,.95,0,0,lvi===1||lvi===2?.8:0);
+  for(let k=0;k<5;k++){const a=t*4+k*TAU/5;draw(cone,lv.haz,h.x+Math.cos(a)*.52,y,h.z+Math.sin(a)*.52,.2,.45,.2,-a+Math.PI/2,Math.PI/2,.3)}
+  draw(cyl,[.1,.1,.14],h.x,.03,h.z,.8,.02,.8);
+ }
+ // watak: saintis
+ const p=G.p;
+ draw(cyl,[.08,.1,.12],p.x,.04,p.z,.9,.02,.9);
+ if(G.inv<=0||Math.floor(t*10)%2){
+  const c=Math.cos(p.face),s=Math.sin(p.face),sw=Math.sin(p.walk)*.7;
+  const part=(m,col,lx,ly,lz,sx,sy,sz,rx=0,e=0)=>draw(m,col,p.x+lx*c+lz*s,p.y+ly,p.z-lx*s+lz*c,sx,sy,sz,p.face,rx,e);
+  for(const q of[-1,1]){part(box,[.15,.22,.45],q*.18,.28,Math.sin(sw*q)*.2,.22,.55,.24,-sw*q);part(box,[.95,.97,1],q*.45,.95,-Math.sin(sw*q)*.18,.16,.65,.18,sw*q)}
+  part(box,[.96,.98,1],0,.95,0,.68,.8,.42);
+  part(box,[.1,.7,.6],0,.98,.22,.14,.66,.02);
+  part(box,[1,.55,.15],0,1.02,-.32,.5,.55,.22);
+  part(sphere,[.93,.7,.52],0,1.66,0,.62,.62,.62);
+  part(sphere,[.18,.1,.07],0,1.8,-.05,.66,.46,.66);
+  for(const q of[-1,1])part(ring,[.1,.12,.2],q*.14,1.68,.31,.25,.25,.25,Math.PI/2);
+ }
+ // label
+ const w=cv.clientWidth,h=cv.clientHeight;
+ for(const it of G.items){
+  const m=VP,X=it.x,Y=1.9,Z=it.z,cw=m[3]*X+m[7]*Y+m[11]*Z+m[15],sx=(m[0]*X+m[4]*Y+m[8]*Z+m[12])/cw,sy=(m[1]*X+m[5]*Y+m[9]*Z+m[13])/cw;
+  const vis=!it.got&&cw>0&&Math.abs(sx)<1.1&&Math.abs(sy)<1.1;it.el.hidden=!vis;
+  if(vis)it.el.style.transform='translate('+((sx+1)/2*w)+'px,'+((1-sy)/2*h)+'px) translate(-50%,-100%)';
+ }
+}
+let last=0;
+function loop(ms){
+ const dt=Math.min((ms-last)/1000||0,.05);last=ms;t+=dt;
+ if(mode==='play')update(dt);else if(mode==='menu')moveHaz(dt);
+ if(toastT>0){toastT-=dt;if(toastT<=0)$('toast').hidden=true}
+ render();requestAnimationFrame(loop);
+}
+build(0);menu();requestAnimationFrame(loop);
+</script>
